@@ -4,13 +4,15 @@ export default defineManifest(({ mode }) => ({
   manifest_version: 3,
   name: 'Nexlane DMS Extension',
   version: '1.0.0',
-  description: 'Facebook Marketplace chat filtering and Openlane gallery tools for Nexlane DMS',
+  description: 'Facebook Marketplace chat filtering and Openlane/eBlock gallery tools for Nexlane DMS',
   permissions: ["storage", "tabs", "downloads"],
   host_permissions: [
     "https://www.facebook.com/*",
     "https://www.messenger.com/*",
     "https://app.openlane.ca/*",
     "https://pub-us.kar-media.com/*",
+    "https://app.eblock.com/*",
+    "https://media.prod.eblock.e.inc/*",
     "http://127.0.0.1:8000/*",
     "http://localhost:8000/*"
   ],
@@ -31,6 +33,11 @@ export default defineManifest(({ mode }) => ({
     {
       matches: ["https://app.openlane.ca/*"],
       js: ["src/openlane.js"],
+      run_at: "document_idle"
+    },
+    {
+      matches: ["https://app.eblock.com/*"],
+      js: ["src/eblock.js"],
       run_at: "document_idle"
     }
   ],

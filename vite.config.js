@@ -26,7 +26,7 @@ const firefoxPlugin = {
   async closeBundle() {
     // Build the other content scripts and the MV2 background script as
     // separate IIFE bundles (IIFE output can't share chunks between entries)
-    for (const entry of ['openlane.js', 'background.js']) {
+    for (const entry of ['openlane.js', 'eblock.js', 'background.js']) {
       await viteBuild({
         configFile: false,
         build: {
