@@ -3,7 +3,7 @@
 ## Project Overview
 
 **Nexlane DMS Extension** (repo: `nexlane-dms-ext`) is a browser extension (Chrome MV3 +
-Firefox MV2) with two feature sets:
+Firefox MV2) with three feature sets:
 
 1. **Marketplace chat filter** (`src/content.js`) — injects a filter dropdown into the
    Facebook Messenger/Marketplace chat sidebar. The dropdown is populated exclusively from
@@ -11,6 +11,11 @@ Firefox MV2) with two feature sets:
 2. **Openlane tools** (`src/openlane.js`) — adds a ZIP download button to the
    `app.openlane.ca` photo gallery, and relays the user's Openlane access token to a local
    Nexlane service (`http://127.0.0.1:8000/openlane/token`) via `src/background.js`.
+3. **eBlock tools** (`src/eblock.js`) — the same ZIP downloader for the `app.eblock.com`
+   Photos slide-out (regular vs damage photos; VIN + title cached from the detail page).
+   Mirrors `openlane.js` deliberately; selectors are in its `SELECTORS` block and anchor on
+   `data-testid`s and CSS-module class *prefixes* (`[class*="isDamagePhoto"]`), never the
+   hashed class names.
 
 Most of this file documents the Marketplace chat filter.
 
@@ -26,6 +31,8 @@ nexlane-dms-ext/
 │   ├── styles.css             # Injected CSS for the filter bar
 │   ├── openlane.js            # Openlane gallery downloader + token relay (content script)
 │   ├── openlane.css           # Injected CSS for the Openlane download UI
+│   ├── eblock.js              # eBlock gallery downloader (content script)
+│   ├── eblock.css             # Injected CSS for the eBlock download UI
 │   └── background.js          # Downloads, token relay to 127.0.0.1, dev tab reloading
 ├── manifest.chrome.js         # Chrome MV3 manifest (CRXJS config)
 ├── manifest.firefox.js        # Firefox MV2 manifest (plain object)
@@ -174,7 +181,7 @@ npm run build:firefox # Firefox MV2 → dist-firefox/
 The config conditionally applies build settings based on `BROWSER` env var:
 
 - **Chrome**: Uses `crx()` plugin from CRXJS for automatic HMR + service worker setup
-- **Firefox**: Uses custom `firefoxPlugin` to write `manifest.json` and copy `styles.css` after each build; Rollup outputs `content.js` as IIFE to `dist/`
+- **Firefox**: Uses custom `firefoxPlugin` to write `manifest.json` and copy `styles.css` after each build; Rollup outputs `content.js` as IIFE to `dist/`, then `openlane.js`, `eblock.js` and `background.js` are each built as separate IIFE bundles
 - **CORS**: Both `chrome-extension://` and `moz-extension://` origins allowed for HMR
 
 ## web-ext-config.mjs
