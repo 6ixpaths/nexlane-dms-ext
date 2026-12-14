@@ -3,18 +3,13 @@ import eblockCSS from './eblock.css?inline'
 
 ;(function () {
   const LOG = '[EB Downloader]'
-  const FETCH_CONCURRENCY = 6
-  let warnedAnchorMissing = false
 
   /* ── Selectors ─────────────────────────────────────────
-   * eBlock is built with CSS modules, so every class carries a build hash
-   * (photoContainer_add9193) that changes on redeploy.  Anchor on, in
-   * priority order:
-   *   1. data-testid attributes          (least likely to change)
-   *   2. alt text / URL shapes
-   *   3. CSS-module class *prefixes*     ([class*="isDamagePhoto"])
-   * Never anchor on a full hashed class name.  If the button stops appearing,
-   * check the console for "[EB Downloader]" warnings and update this block.
+   * eBlock uses CSS modules, so every class carries a build hash
+   * (photoContainer_add9193) that changes on redeploy.  Anchor on data-testid
+   * first, then alt text / URL shapes, then class *prefixes*
+   * ([class*="isDamagePhoto"]) — never a full hashed class name.  If the
+   * button stops appearing, check the console for "[EB Downloader]" warnings.
    */
   const SELECTORS = {
     // Gallery slide-out: a header (title + close button) above a scrolling inner
@@ -24,13 +19,10 @@ import eblockCSS from './eblock.css?inline'
     photos: '[data-testid="photos"]',
     photoButton: 'button[data-testid^="photo-"]',
     photoItem: 'li',
-    // Damage photos have an isDamagePhoto_<hash> container and a location
-    // caption ("Front Bumper").  Every <img> is alt="Damaged item: N"
-    // regardless, so alt text can't tell the two apart.
+    // Every <img> is alt="Damaged item: N", damage or not, so use these instead
     damagePhoto: '[class*="isDamagePhoto"]',
     damageLocation: '[class*="location_"]',
-    // Sits beside the location; empty in every photo seen so far
-    damageType: '[class*="type_"]',
+    damageType: '[class*="type_"]', // empty in every photo seen so far
     // Vehicle detail page (behind the gallery)
     vinBarcode: 'img[alt="vin barcode" i], img[src*="/barcode/"]',
     vinNumber: '[class*="vinNumber_"]',
@@ -42,23 +34,41 @@ import eblockCSS from './eblock.css?inline'
   const VIN_TEXT_RE = /\b(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/
   const VIN_BARCODE_RE = /\/([A-HJ-NPR-Z0-9]{17})\.(?:png|svg|gif|jpe?g)\b/i
   const VEHICLE_TITLE_RE = /^(19|20)\d{2}\s+[a-z]/i
+  // Thumbnails are resized renditions (…/w_800,h_600,c_f,v1/<id>/images/X.jpg).
+  // Dropping the options before v1/ serves the original upload (1441×1080);
+  // asking for a bigger w_/h_ just upscales.
+  const TRANSFORM_RE = /^(https?:\/\/[^/]+\/)[^/]*,(v\d+\/)/
+  const DOWNLOAD_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
 
-  /* ── Locate the gallery slide-out ───────────────────────
-   * Primary: the photo list's slide-out — the inner's parent also holds the
-   * header with the close button.
-   * Fallback: a slide-out titled "Photos" whose next section holds photo
-   * buttons, in case the list's testid changes.
-   * Returns { container, inner, closeBtn } — closeBtn may be null.
+  // el('div', { className: 'x', onclick }, ...children) — props are assigned
+  // straight onto the element
+  function el(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props)
+    node.append(...children)
+    return node
+  }
+
+  function readText(root, selector) {
+    const node = root.querySelector(selector)
+    return node ? node.textContent.replace(/\s+/g, ' ').trim() : ''
+  }
+
+  // Our overlays are absolutely positioned inside the slide-out
+  function ensurePositioned(node) {
+    if (getComputedStyle(node).position === 'static') node.style.position = 'relative'
+  }
+
+  /* Locate the gallery slide-out → { container, inner, closeBtn }, where
+   * closeBtn may be null.  Primary: the photo list's slide-out (the inner's
+   * parent also holds the header).  Fallback: a slide-out titled "Photos"
+   * whose next section holds photo buttons, in case the list's testid changes.
    */
   function findGallery() {
     for (const photos of document.querySelectorAll(SELECTORS.photos)) {
       const inner = photos.closest(SELECTORS.slideInner)
-      if (inner && inner.parentElement) {
-        const container = inner.parentElement
-        return { container, inner, closeBtn: container.querySelector(SELECTORS.closeBtn) }
-      }
+      const container = inner && inner.parentElement
+      if (container) return { container, inner, closeBtn: container.querySelector(SELECTORS.closeBtn) }
     }
-
     for (const title of document.querySelectorAll(SELECTORS.slideTitle)) {
       const header = title.parentElement
       const inner = header && header.nextElementSibling
@@ -69,12 +79,11 @@ import eblockCSS from './eblock.css?inline'
     return null
   }
 
-  /* ── Vehicle title + VIN for the ZIP filename ────────────
-   * Neither is in the gallery: both live on the vehicle detail page.  Cache
-   * them per URL whenever they're rendered so they're still available if the
-   * detail page is unmounted or hidden once the gallery opens.  The cache is
-   * refreshed whenever a different VIN renders, so switching vehicles on the
-   * same path (e.g. a list/detail split view) can't leave a stale VIN behind.
+  /* ── Vehicle title + VIN for the ZIP name ────────────────
+   * Both live on the vehicle detail page, not the gallery.  Cache them per
+   * path whenever they render so they survive the detail page unmounting once
+   * the gallery opens; a different VIN on the same path (e.g. a list/detail
+   * split view) replaces the cache, so it can't go stale.
    */
   let cachedVehicle = null // { path, vin, name }
 
@@ -83,18 +92,18 @@ import eblockCSS from './eblock.css?inline'
       const m = (img.getAttribute('src') || '').match(VIN_BARCODE_RE)
       if (m) return { vin: m[1].toUpperCase(), el: img }
     }
-    for (const el of document.querySelectorAll(SELECTORS.vinNumber)) {
-      const vin = el.textContent.replace(/\s+/g, '').toUpperCase()
-      if (VIN_RE.test(vin)) return { vin, el }
+    for (const node of document.querySelectorAll(SELECTORS.vinNumber)) {
+      const vin = node.textContent.replace(/\s+/g, '').toUpperCase()
+      if (VIN_RE.test(vin)) return { vin, el: node }
     }
     return null
   }
 
-  // Last resort, only at download time (it walks a lot of elements): find a
-  // "VIN" label and read the number from its parent, whatever the classes are.
+  // Last resort, only at download time since it walks many elements: a "VIN"
+  // label with the number beside it, whatever the classes are
   function readVinByLabel(gallery) {
     for (const label of document.querySelectorAll(SELECTORS.vinLabel)) {
-      if (label.childElementCount > 0 || label.textContent.trim().toUpperCase() !== 'VIN') continue
+      if (label.childElementCount || label.textContent.trim().toUpperCase() !== 'VIN') continue
       const parent = label.parentElement
       if (!parent || gallery.container.contains(parent)) continue
       const m = parent.textContent.toUpperCase().replace(/^\s*VIN/, '').match(VIN_TEXT_RE)
@@ -103,25 +112,20 @@ import eblockCSS from './eblock.css?inline'
     return null
   }
 
-  // The title ("2015 smart fortwo Pure") is the "<year> <make>…" heading that
-  // sits closest to the VIN in the DOM — closest keeps us inside this
-  // vehicle's detail panel rather than another vehicle's card on the page.
+  // The title is the "<year> <make>…" heading closest to the VIN in the DOM —
+  // the one sharing its deepest ancestor — which keeps us in this vehicle's
+  // detail panel rather than another vehicle's card.  Shared ancestors all
+  // sit on the VIN's ancestor chain, so "deeper" is just "contained by".
   function readVehicleName(vinEl) {
     let best = null
-    let bestDepth = -1
     for (const heading of document.querySelectorAll(SELECTORS.vehicleTitle)) {
       const text = heading.textContent.replace(/\s+/g, ' ').trim()
       if (text.length > 100 || !VEHICLE_TITLE_RE.test(text)) continue
       let shared = heading
       while (shared && !shared.contains(vinEl)) shared = shared.parentElement
-      let depth = 0
-      for (let el = shared; el; el = el.parentElement) depth++
-      if (depth > bestDepth) {
-        best = text
-        bestDepth = depth
-      }
+      if (shared && (!best || (shared !== best.shared && best.shared.contains(shared)))) best = { text, shared }
     }
-    return best
+    return best && best.text
   }
 
   function captureVehicle() {
@@ -148,48 +152,27 @@ import eblockCSS from './eblock.css?inline'
     return { vin: null, name: null }
   }
 
-  /* ── Inject styles ──────────────────────────────────────── */
-  function injectStyles() {
-    if (document.getElementById('eb-dl-styles')) return
-    const style = document.createElement('style')
-    style.id = 'eb-dl-styles'
-    style.textContent = eblockCSS
-    document.head.appendChild(style)
-  }
-
   /* ── Parse gallery photos into regular / damage ──────────
-   * The list is one flat <ul>: damage photos first, then regular ones.  Each
-   * thumbnail <img> is a resized rendition
-   *   https://media.prod.eblock.e.inc/w_800,h_600,c_f,v1/<id>/images/X.jpg
-   * and dropping the transform options before the version segment serves the
-   * original upload (1441×1080 vs 800×600).  Asking for a bigger w_/h_
-   * instead just upscales, so don't.  The thumbnail URL is the media id.
+   * One flat <ul>, damage photos first.  The thumbnail URL is the media id.
    */
-  const TRANSFORM_RE = /^(https?:\/\/[^/]+\/)[^/]*,(v\d+\/)/
-
-  function readText(root, selector) {
-    const el = root.querySelector(selector)
-    return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''
-  }
-
   function parseGalleryData(inner) {
     const regular = []
     const damage = []
     const mediaUrls = {}
 
-    inner.querySelectorAll(SELECTORS.photoButton).forEach(btn => {
+    for (const btn of inner.querySelectorAll(SELECTORS.photoButton)) {
       const img = btn.querySelector('img[src]')
       const thumbUrl = img && (img.currentSrc || img.src)
-      if (!thumbUrl || mediaUrls[thumbUrl]) return
+      if (!thumbUrl || mediaUrls[thumbUrl]) continue
 
       const item = btn.closest(SELECTORS.photoItem) || btn.parentElement
       const location = readText(item, SELECTORS.damageLocation)
       const damageType = readText(item, SELECTORS.damageType)
-      const isDamage = item.matches(SELECTORS.damagePhoto) || !!item.querySelector(SELECTORS.damagePhoto) || !!location
+      const isDamage = location || item.matches(SELECTORS.damagePhoto) || item.querySelector(SELECTORS.damagePhoto)
 
       mediaUrls[thumbUrl] = { url: thumbUrl.replace(TRANSFORM_RE, '$1$2'), thumbUrl, location, damageType }
       ;(isDamage ? damage : regular).push(thumbUrl)
-    })
+    }
 
     // Panel order is ZIP order: regular → damage
     const categories = [
@@ -199,146 +182,67 @@ import eblockCSS from './eblock.css?inline'
     return { categories, mediaUrls }
   }
 
-  /* ── Build selection panel ──────────────────────────────── */
+  /* ── Selection panel ────────────────────────────────────── */
   function buildSelectionPanel(gallery, categories, mediaUrls) {
-    // Remove any leftover panel from a previous open of the gallery
-    const existing = document.querySelector('.eb-dl-panel')
-    if (existing) existing.remove()
+    document.querySelector('.eb-dl-panel')?.remove()
 
-    const panel = document.createElement('div')
-    panel.className = 'eb-dl-panel'
+    const sections = categories.filter(cat => cat.ids.length).map(cat => {
+      const selectAll = el('input', { type: 'checkbox', checked: true, className: 'eb-dl-select-all' })
+      // Each checkbox carries its media id as value and its category as name.
+      // Damage photos keep their location so they're easy to tell apart.
+      const grid = el('div', { className: 'eb-dl-grid' }, ...cat.ids.map((id, i) => {
+        const { thumbUrl, location } = mediaUrls[id]
+        return el('label', { className: 'eb-dl-item' },
+          el('input', { type: 'checkbox', checked: true, value: id, name: cat.type }),
+          el('img', { className: 'eb-dl-thumb', src: thumbUrl, alt: '', loading: 'lazy' }),
+          el('span', { className: 'eb-dl-num', title: location, textContent: location ? `${i + 1} · ${location}` : i + 1 }))
+      }))
 
-    const header = document.createElement('div')
-    header.className = 'eb-dl-panel-header'
-    header.innerHTML = '<span>Select photos to download</span>'
-    const closeBtn = document.createElement('button')
-    closeBtn.type = 'button'
-    closeBtn.className = 'eb-dl-panel-close'
-    closeBtn.textContent = '✕'
-    closeBtn.addEventListener('click', () => panel.remove())
-    header.appendChild(closeBtn)
-    panel.appendChild(header)
+      const boxes = () => [...grid.querySelectorAll('input')]
+      selectAll.onchange = () => boxes().forEach(cb => { cb.checked = selectAll.checked })
+      grid.onchange = () => {
+        selectAll.checked = boxes().every(cb => cb.checked)
+        selectAll.indeterminate = !selectAll.checked && boxes().some(cb => cb.checked)
+      }
 
-    const body = document.createElement('div')
-    body.className = 'eb-dl-panel-body'
-
-    categories.forEach(cat => {
-      if (cat.ids.length === 0) return
-
-      const section = document.createElement('div')
-      section.className = 'eb-dl-section'
-
-      const sectionHeader = document.createElement('label')
-      sectionHeader.className = 'eb-dl-section-header'
-
-      const selectAll = document.createElement('input')
-      selectAll.type = 'checkbox'
-      selectAll.checked = true
-      selectAll.className = 'eb-dl-select-all'
-
-      const sectionLabel = document.createElement('span')
-      sectionLabel.textContent = cat.label
-
-      sectionHeader.appendChild(selectAll)
-      sectionHeader.appendChild(sectionLabel)
-      section.appendChild(sectionHeader)
-
-      const grid = document.createElement('div')
-      grid.className = 'eb-dl-grid'
-
-      cat.ids.forEach((id, i) => {
-        const media = mediaUrls[id]
-        const item = document.createElement('label')
-        item.className = 'eb-dl-item'
-
-        const cb = document.createElement('input')
-        cb.type = 'checkbox'
-        cb.checked = true
-        cb.dataset.mediaId = id
-        cb.dataset.category = cat.type
-
-        const thumb = document.createElement('div')
-        thumb.className = 'eb-dl-thumb'
-        thumb.style.backgroundImage = `url("${media.thumbUrl}")`
-
-        // Damage photos keep their location so they're easy to tell apart
-        const num = document.createElement('span')
-        num.className = 'eb-dl-num'
-        num.textContent = media.location ? `${i + 1} · ${media.location}` : String(i + 1)
-        if (media.location) num.title = media.location
-
-        item.appendChild(cb)
-        item.appendChild(thumb)
-        item.appendChild(num)
-        grid.appendChild(item)
-      })
-
-      // Select-all toggle
-      selectAll.addEventListener('change', () => {
-        grid.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-          cb.checked = selectAll.checked
-        })
-      })
-      // Update select-all when individual checkboxes change
-      grid.addEventListener('change', () => {
-        const cbs = grid.querySelectorAll('input[type="checkbox"]')
-        selectAll.checked = Array.from(cbs).every(cb => cb.checked)
-        selectAll.indeterminate = !selectAll.checked && Array.from(cbs).some(cb => cb.checked)
-      })
-
-      section.appendChild(grid)
-      body.appendChild(section)
+      return el('div', { className: 'eb-dl-section' },
+        el('label', { className: 'eb-dl-section-header' }, selectAll, el('span', { textContent: cat.label })),
+        grid)
     })
 
-    panel.appendChild(body)
+    const panel = el('div', { className: 'eb-dl-panel' })
+    panel.append(
+      el('div', { className: 'eb-dl-panel-header' },
+        el('span', { textContent: 'Select photos to download' }),
+        el('button', { type: 'button', className: 'eb-dl-panel-close', textContent: '✕', onclick: () => panel.remove() })),
+      el('div', { className: 'eb-dl-panel-body' }, ...sections),
+      el('div', { className: 'eb-dl-panel-footer' },
+        el('button', { type: 'button', className: 'eb-dl-download-btn', textContent: 'Download Selected', onclick: () => downloadSelected(gallery, panel, mediaUrls) })))
 
-    // Download button
-    const footer = document.createElement('div')
-    footer.className = 'eb-dl-panel-footer'
-
-    const dlBtn = document.createElement('button')
-    dlBtn.type = 'button'
-    dlBtn.className = 'eb-dl-download-btn'
-    dlBtn.textContent = 'Download Selected'
-    dlBtn.addEventListener('click', () => downloadSelected(gallery, panel, mediaUrls))
-    footer.appendChild(dlBtn)
-    panel.appendChild(footer)
-
-    // Overlay the photo list (not the slide-out header).  The inner scrolls,
-    // so host the panel in its parent and match the inner's box — otherwise
-    // the panel would scroll away with the thumbnails.  Kept inside the
-    // slide-out's DOM so clicks on it don't count as "outside" the slide-out.
+    // Overlay the photo list, not the header.  The inner scrolls, so host the
+    // panel in its parent and match the inner's box, or it would scroll away
+    // with the thumbnails.  Staying inside the slide-out's DOM means clicks on
+    // the panel don't count as "outside" the slide-out.
     const { container, inner } = gallery
-    if (getComputedStyle(container).position === 'static') {
-      container.style.position = 'relative'
-    }
+    ensurePositioned(container)
     Object.assign(panel.style, {
       top: `${inner.offsetTop}px`,
       left: `${inner.offsetLeft}px`,
       width: `${inner.offsetWidth}px`,
       height: `${Math.min(inner.offsetHeight, container.clientHeight - inner.offsetTop)}px`,
-      right: 'auto',
-      bottom: 'auto',
     })
-    container.appendChild(panel)
+    container.append(panel)
   }
 
-  /* ── Download selected photos as ZIP ────────────────────── */
-  // Original first; fall back to the gallery's resized copy if that fails.
+  /* ── Download selected photos as a ZIP ──────────────────── */
+  // Original first; fall back to the gallery's resized copy if that fails
   async function fetchImage(media) {
     for (const url of new Set([media.url, media.thumbUrl])) {
       try {
         const resp = await fetch(url)
-        if (!resp.ok) {
-          console.warn(LOG, `Fetch failed for ${url}: HTTP ${resp.status}`)
-          continue
-        }
-        const buf = await resp.arrayBuffer()
-        if (buf.byteLength === 0) {
-          console.warn(LOG, `Empty response for ${url}`)
-          continue
-        }
-        return { buf, contentType: resp.headers.get('content-type') || '' }
+        const buf = resp.ok ? await resp.arrayBuffer() : null
+        if (buf && buf.byteLength) return { buf, contentType: resp.headers.get('content-type') || '' }
+        console.warn(LOG, `Fetch failed for ${url}: ${buf ? 'empty response' : `HTTP ${resp.status}`}`)
       } catch (err) {
         console.warn(LOG, `Failed to fetch ${url}:`, err)
       }
@@ -346,8 +250,7 @@ import eblockCSS from './eblock.css?inline'
     return null
   }
 
-  // chrome.downloads rejects names containing path/reserved characters
-  // (e.g. "w/ Nav" in a trim) — swap them out rather than fail the download.
+  // chrome.downloads rejects names with path/reserved characters (e.g. "w/ Nav")
   function safeFilename(name) {
     return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim()
   }
@@ -358,178 +261,105 @@ import eblockCSS from './eblock.css?inline'
   }
 
   async function downloadSelected(gallery, panel, mediaUrls) {
-    const checked = Array.from(panel.querySelectorAll('.eb-dl-grid input[type="checkbox"]:checked'))
+    const checked = [...panel.querySelectorAll('.eb-dl-grid input:checked')]
     if (checked.length === 0) return
-
     const dlBtn = panel.querySelector('.eb-dl-download-btn')
-    const originalText = dlBtn.textContent
     dlBtn.disabled = true
     dlBtn.textContent = 'Fetching photos…'
 
     const { vin, name } = findVehicle(gallery)
     const zipName = safeFilename(`${name || 'vehicle'} ${vin ? vin.slice(-6) : ''}`) + '.zip'
 
-    // The order lives in the file names: one zero-padded sequence across the
-    // whole ZIP, following panel order (regular → damage), so a plain name
-    // sort matches it and the number is the upload position — e.g.
-    // 01_regular.jpg … 30_damage_front-bumper.jpg.  Numbered over the
-    // selected photos only, so unticking some leaves no gaps.
+    // The order lives in the file names: one zero-padded sequence in panel
+    // order (regular → damage), so a plain name sort matches it and the number
+    // is the upload position — 01_regular.jpg … 30_damage_front-bumper.jpg.
+    // Counted over the selected photos only, so unticking some leaves no gaps.
     const width = Math.max(2, String(checked.length).length)
-    const jobs = checked.map((cb, seq) => {
-      const media = mediaUrls[cb.dataset.mediaId]
-      const label = media ? slugify(`${media.location} ${media.damageType}`) : ''
-      return {
-        media,
-        base: `${String(seq + 1).padStart(width, '0')}_${cb.dataset.category}${label ? `_${label}` : ''}`,
-      }
-    })
-
-    // Fetch a few at a time — the originals are ~250 KB each
-    const results = new Array(jobs.length)
-    let next = 0
     let completed = 0
-    async function worker() {
-      while (next < jobs.length) {
-        const i = next++
-        results[i] = jobs[i].media ? await fetchImage(jobs[i].media) : null
-        completed++
-        dlBtn.textContent = `Fetching photos… (${completed}/${jobs.length})`
-      }
-    }
-    await Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker))
-
-    // Add in panel order so the archive's own entry order matches too
-    const zip = new JSZip()
-    let added = 0
-    jobs.forEach((job, i) => {
-      const result = results[i]
-      if (!result) return
-      const filename = `${job.base}.${result.contentType.includes('png') ? 'png' : 'jpg'}`
-      zip.file(filename, result.buf)
-      added++
-      console.log(LOG, `Added ${filename} (${result.buf.byteLength} bytes)`)
-    })
-
-    if (added === 0) {
-      console.error(LOG, 'No photos were successfully fetched — skipping ZIP')
-      dlBtn.textContent = originalText
-      dlBtn.disabled = false
-      return
-    }
-
-    dlBtn.textContent = 'Creating ZIP…'
-    console.log(LOG, `Generating ${zipName} with ${added} files…`)
 
     try {
-      const base64 = await zip.generateAsync({ type: 'base64' })
-      const dataUrl = 'data:application/zip;base64,' + base64
+      const files = (await Promise.all(checked.map(async (cb, seq) => {
+        const media = mediaUrls[cb.value]
+        const result = await fetchImage(media)
+        dlBtn.textContent = `Fetching photos… (${++completed}/${checked.length})`
+        if (!result) return null
+        const label = slugify(`${media.location} ${media.damageType}`)
+        const ext = result.contentType.includes('png') ? 'png' : 'jpg'
+        return { name: `${String(seq + 1).padStart(width, '0')}_${cb.name}${label && `_${label}`}.${ext}`, buf: result.buf }
+      }))).filter(Boolean)
+      if (files.length === 0) return console.error(LOG, 'No photos were fetched — skipping ZIP')
 
-      // Use chrome.downloads API if available (bypasses CSP blob: restrictions)
-      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage(
-          { action: 'download', url: dataUrl, filename: zipName },
-          () => {
-            if (chrome.runtime.lastError) {
-              console.error(LOG, 'Download message failed:', chrome.runtime.lastError)
-              fallbackDownload(dataUrl, zipName)
-            }
-          }
-        )
-      } else {
+      // Promise.all keeps panel order, so the archive's entry order matches too
+      dlBtn.textContent = 'Creating ZIP…'
+      const zip = new JSZip()
+      files.forEach(file => zip.file(file.name, file.buf))
+      const dataUrl = 'data:application/zip;base64,' + await zip.generateAsync({ type: 'base64' })
+      console.log(LOG, `Downloading ${zipName} (${files.length} files)`)
+
+      // chrome.downloads (via the background script) sidesteps the page's CSP
+      // on blob: URLs; a plain link covers test pages without extension APIs
+      const runtime = globalThis.chrome?.runtime
+      if (!runtime?.sendMessage) return fallbackDownload(dataUrl, zipName)
+      runtime.sendMessage({ action: 'download', url: dataUrl, filename: zipName }, () => {
+        if (!runtime.lastError) return
+        console.error(LOG, 'Download message failed:', runtime.lastError)
         fallbackDownload(dataUrl, zipName)
-      }
+      })
     } catch (err) {
-      console.error(LOG, 'Failed to generate ZIP:', err)
+      console.error(LOG, 'Failed to build ZIP:', err)
+    } finally {
+      dlBtn.textContent = 'Download Selected'
+      dlBtn.disabled = false
     }
-
-    dlBtn.textContent = originalText
-    dlBtn.disabled = false
   }
 
-  function fallbackDownload(dataUrl, filename) {
-    const a = document.createElement('a')
-    a.href = dataUrl
-    a.download = filename
-    document.body.appendChild(a)
+  function fallbackDownload(href, download) {
+    const a = document.body.appendChild(el('a', { href, download }))
     a.click()
     a.remove()
   }
 
-  /* ── Inject download button into the slide-out header ───── */
+  /* ── Download button in the slide-out header ────────────── */
   function injectDownloadButton(gallery) {
     const { container, closeBtn } = gallery
     if (container.querySelector('.eb-dl-btn')) return
 
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'eb-dl-btn'
-    btn.title = 'Download gallery photos'
-    btn.setAttribute('aria-label', 'Download gallery photos')
-    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
-
-    btn.addEventListener('click', () => {
+    const btn = el('button', { type: 'button', className: 'eb-dl-btn', title: 'Download gallery photos', innerHTML: DOWNLOAD_ICON })
+    btn.onclick = () => {
       // Re-locate in case the slide-out re-rendered since the button went in
       const current = findGallery() || gallery
       const { categories, mediaUrls } = parseGalleryData(current.inner)
       const count = Object.keys(mediaUrls).length
-      if (count === 0) {
-        console.warn(LOG, 'No photos found — gallery selectors may have changed')
-        return
-      }
+      if (count === 0) return console.warn(LOG, 'No photos found — gallery selectors may have changed')
       console.log(LOG, `Found ${count} photos`)
       buildSelectionPanel(current, categories, mediaUrls)
-    })
+    }
 
     if (closeBtn && closeBtn.parentElement) {
-      // Sit right next to the close button
       closeBtn.parentElement.insertBefore(btn, closeBtn)
     } else {
       // Anchor missing — still offer the feature via a floating button
-      if (!warnedAnchorMissing) {
-        console.warn(LOG, 'Close-button anchor not found — selectors may have changed; using floating button')
-        warnedAnchorMissing = true
-      }
-      if (getComputedStyle(container).position === 'static') {
-        container.style.position = 'relative'
-      }
+      console.warn(LOG, 'Close-button anchor not found — selectors may have changed; using floating button')
+      ensurePositioned(container)
       btn.classList.add('eb-dl-btn--floating')
-      container.appendChild(btn)
+      container.append(btn)
     }
     console.log(LOG, 'Download button injected')
   }
 
-  /* ── Observe for the gallery slide-out ──────────────────── */
+  /* ── Watch for the gallery slide-out ────────────────────── */
   function checkForGallery() {
     captureVehicle()
     const gallery = findGallery()
-    if (gallery) {
-      injectDownloadButton(gallery)
-    } else {
-      // Gallery is gone — drop any leftover selection panel
-      const stalePanel = document.querySelector('.eb-dl-panel')
-      if (stalePanel) stalePanel.remove()
-    }
+    if (gallery) injectDownloadButton(gallery)
+    else document.querySelector('.eb-dl-panel')?.remove() // gallery gone — drop any leftover panel
   }
 
-  function observeGallery() {
-    const observer = new MutationObserver(checkForGallery)
-    observer.observe(document.body, { childList: true, subtree: true })
-    console.log(LOG, 'Observing for gallery slide-out')
-
-    // Also check immediately in case the gallery is already open
-    checkForGallery()
+  // Runs at document_idle (see the manifests), so the DOM is ready
+  if (!document.getElementById('eb-dl-styles')) {
+    document.head.append(el('style', { id: 'eb-dl-styles', textContent: eblockCSS }))
   }
-
-  /* ── Init ───────────────────────────────────────────────── */
-  function init() {
-    injectStyles()
-    observeGallery()
-    console.log(LOG, 'Initialized')
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init)
-  } else {
-    init()
-  }
+  new MutationObserver(checkForGallery).observe(document.body, { childList: true, subtree: true })
+  checkForGallery() // in case the gallery is already open
+  console.log(LOG, 'Initialized')
 })()
