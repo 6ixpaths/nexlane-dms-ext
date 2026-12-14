@@ -7,7 +7,8 @@ sites Nexlane DMS users work in every day:
   they're about, using the listings on your own selling page.
 - **Openlane (`app.openlane.ca`)** — download a vehicle's photo gallery as a ZIP, and hand
   your Openlane session token to a locally running Nexlane service.
-- **eBlock (`app.eblock.com`)** — download a vehicle's photo gallery as a ZIP.
+- **eBlock (`app.eblock.com`)** — download a vehicle's photo gallery as a ZIP, and sort the
+  buy list by year.
 
 All features ship in one extension, built from a shared `src/` folder with Vite + CRXJS.
 
@@ -109,7 +110,21 @@ Runs on `app.eblock.com/*`. Works like the Openlane downloader:
 The gallery only shows 800×600 resized copies; the extension downloads the original
 upload instead (falling back to the resized copy if that fails).
 
-### 4. Openlane token relay (`src/openlane.js` → `src/background.js`)
+### 4. eBlock year sort (`src/eblock-sort.js`)
+
+Adds a **Year - Low to High** option to the **Order By** filters on eBlock's buy pages
+(run list, timed auctions). Picking it sorts the vehicles oldest first; vehicles from the
+same year keep the order eBlock had them in, so it combines with eBlock's last ordering.
+Picking any other Order By option switches back to eBlock's order. The choice is
+remembered for the browser tab, including across reloads.
+
+eBlock has no server-side year sort, so this sorts **the current page** of results — each
+page is sorted as you move through them, but a 2008 on page 3 won't move to page 1.
+
+It reorders the list visually (CSS `order`) rather than moving eBlock's elements, so live
+bid/timer updates and eBlock's own sorting keep working normally.
+
+### 5. Openlane token relay (`src/openlane.js` → `src/background.js`)
 
 On page load, the extension reads your Openlane access token from the page's
 `localStorage` (`dmp-okta-token`) and sends it to a local Nexlane service at
@@ -181,6 +196,8 @@ nexlane-dms-ext/
 │   ├── openlane.css         # Download button / selection panel styles
 │   ├── eblock.js            # eBlock gallery downloader (content script)
 │   ├── eblock.css           # eBlock download button / selection panel styles
+│   ├── eblock-sort.js       # eBlock "Year - Low to High" buy-list sort (content script)
+│   ├── eblock-sort.css      # Year sort option / list styles
 │   └── background.js        # Downloads, token relay, dev tab reloading
 ├── manifest.chrome.js       # Chrome MV3 manifest (CRXJS)
 ├── manifest.firefox.js      # Firefox MV2 manifest
@@ -203,6 +220,7 @@ likely cause of breakage. Open DevTools (F12) → Console and look for the log p
 | `[MP Filter]` | Marketplace chat filter |
 | `[OL Downloader]` | Openlane downloader, token relay, background script |
 | `[EB Downloader]` | eBlock downloader |
+| `[EB Sort]` | eBlock year sort |
 
 **Filter bar missing or says "inactive"**
 - Visit your selling page again (the 8-hour window may have expired).
@@ -221,6 +239,11 @@ likely cause of breakage. Open DevTools (F12) → Console and look for the log p
 - Check the console for `[EB Downloader]` warnings. The VIN and title come from the
   vehicle detail page — open it before the Photos slide-out (a `Captured VIN …` log line
   confirms it was read).
+
+**eBlock "Year - Low to High" option missing**
+- It's added to the Order By group (`data-testid="orderBy-radio-facet-group"`); check the
+  console for `[EB Sort]` lines. If eBlock renamed that group, update `SELECTORS` in
+  `src/eblock-sort.js`.
 
 **Firefox: "Can't read and change data on this site"**
 - Go to `about:addons` → **Nexlane DMS Extension** → **Permissions** and allow the
