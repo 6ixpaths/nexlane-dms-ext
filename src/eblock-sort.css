@@ -1,0 +1,24 @@
+/* ── "Year - Low to High" option, when selected ─────────
+   Same look as eBlock's own .radio_<hash>.selected_<hash> (blue ring + dot),
+   drawn on our class so it doesn't depend on eBlock's hashes. */
+.eb-sort-option--selected [class*="radio_"] {
+  border-color: var(--color-blue, #378ccb);
+}
+.eb-sort-option--selected [class*="radio_"]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--color-blue, #378ccb);
+}
+
+/* ── Vehicle list while sorted by year ───────────────────
+   Items carry a CSS `order`, which only applies in a flex container.  Items
+   only have a bottom margin, so nothing changes visually. */
+.eb-sort-list {
+  display: flex;
+  flex-direction: column;
+}
