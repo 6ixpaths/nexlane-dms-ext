@@ -84,8 +84,10 @@ CSP restrictions on `blob:` URLs.
 
 Runs on `app.eblock.com/*`. Works like the Openlane downloader:
 
-1. Open the **vehicle detail page** first — the VIN and vehicle title are read from it
-   (they aren't shown in the gallery) and remembered for that page.
+1. Open the **vehicle detail page** first — the VIN and vehicle name are read from it
+   (they aren't shown in the gallery) and remembered for that page. The name comes from
+   the detail page's **Year**, **Make** and **Model** fields, e.g. "2010 Toyota Camry",
+   falling back to the page heading if those fields are missing.
 2. Open the **Photos** slide-out. A download button appears next to its close button.
 3. Click it to open a selection panel split into **Regular photos** and **Damage photos**
    (damage photos are labelled with their location, e.g. "Front Bumper"). Choose the

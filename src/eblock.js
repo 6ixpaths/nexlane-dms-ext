@@ -27,6 +27,10 @@ import eblockCSS from './eblock.css?inline'
     vinBarcode: 'img[alt="vin barcode" i], img[src*="/barcode/"]',
     vinNumber: '[class*="vinNumber_"]',
     vinLabel: 'p, span, dt, th, label',
+    // The feature list carries year / make / model as separate fields, each in
+    // its own edit button — the complete name, where the heading can be short
+    featureButton: field => `[data-testid="${field}-edit-button"]`,
+    featureValue: '[class*="featureValue_"]',
     vehicleTitle: 'h1, h2, h3, h4',
   }
   const GALLERY_TITLE_RE = /photos/i
@@ -34,6 +38,7 @@ import eblockCSS from './eblock.css?inline'
   const VIN_TEXT_RE = /\b(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/
   const VIN_BARCODE_RE = /\/([A-HJ-NPR-Z0-9]{17})\.(?:png|svg|gif|jpe?g)\b/i
   const VEHICLE_TITLE_RE = /^(19|20)\d{2}\s+[a-z]/i
+  const NAME_FIELDS = ['year', 'make', 'model']
   // Thumbnails are resized renditions (…/w_800,h_600,c_f,v1/<id>/images/X.jpg).
   // Dropping the options before v1/ serves the original upload (1441×1080);
   // asking for a bigger w_/h_ just upscales.
@@ -112,11 +117,26 @@ import eblockCSS from './eblock.css?inline'
     return null
   }
 
-  // The title is the "<year> <make>…" heading closest to the VIN in the DOM —
+  // Preferred source for the name: the detail page's feature list, which spells
+  // out year, make and model as separate fields
+  function readFeatureName() {
+    const parts = []
+    for (const field of NAME_FIELDS) {
+      const button = document.querySelector(SELECTORS.featureButton(field))
+      const value = button && readText(button, SELECTORS.featureValue)
+      if (!value || value === '-') return null
+      parts.push(value)
+    }
+    return parts.join(' ')
+  }
+
+  // Fallback: the "<year> <make>…" heading closest to the VIN in the DOM —
   // the one sharing its deepest ancestor — which keeps us in this vehicle's
   // detail panel rather than another vehicle's card.  Shared ancestors all
   // sit on the VIN's ancestor chain, so "deeper" is just "contained by".
   function readVehicleName(vinEl) {
+    const fromFeatures = readFeatureName()
+    if (fromFeatures) return fromFeatures
     let best = null
     for (const heading of document.querySelectorAll(SELECTORS.vehicleTitle)) {
       const text = heading.textContent.replace(/\s+/g, ' ').trim()
