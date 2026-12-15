@@ -37,7 +37,7 @@ export default defineManifest(({ mode }) => ({
     },
     {
       matches: ["https://app.eblock.com/*"],
-      js: ["src/eblock.js"],
+      js: ["src/eblock.js", "src/eblock-sort.js"],
       run_at: "document_idle"
     }
   ],

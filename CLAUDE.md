@@ -15,7 +15,14 @@ Firefox MV2) with three feature sets:
    Photos slide-out (regular vs damage photos; VIN + title cached from the detail page).
    Mirrors `openlane.js` deliberately; selectors are in its `SELECTORS` block and anchor on
    `data-testid`s and CSS-module class *prefixes* (`[class*="isDamagePhoto"]`), never the
-   hashed class names.
+   hashed class names. `src/eblock-sort.js` adds a "Year - Low to High" option to the
+   buy list's sort dropdown (a react-select: `#select-sortBySelect`, whose menu exists
+   only while open, so the observer re-injects on every render). It clones one of
+   eBlock's options below "Recently Listed" to inherit emotion's `css-<hash>-option`
+   classes (React doesn't own the clone, so a capture click listener handles it, then
+   closes the menu with an Escape keydown and writes the control's label itself), sorts
+   the current page with CSS `order` (never moving React-owned nodes), and swaps the
+   `select__option--is-selected` mark while active.
 
 Most of this file documents the Marketplace chat filter.
 
@@ -33,6 +40,8 @@ nexlane-dms-ext/
 │   ├── openlane.css           # Injected CSS for the Openlane download UI
 │   ├── eblock.js              # eBlock gallery downloader (content script)
 │   ├── eblock.css             # Injected CSS for the eBlock download UI
+│   ├── eblock-sort.js         # eBlock buy-list "Year - Low to High" sort (content script)
+│   ├── eblock-sort.css        # Injected CSS for the year sort option / sorted list
 │   └── background.js          # Downloads, token relay to 127.0.0.1, dev tab reloading
 ├── manifest.chrome.js         # Chrome MV3 manifest (CRXJS config)
 ├── manifest.firefox.js        # Firefox MV2 manifest (plain object)
@@ -181,7 +190,7 @@ npm run build:firefox # Firefox MV2 → dist-firefox/
 The config conditionally applies build settings based on `BROWSER` env var:
 
 - **Chrome**: Uses `crx()` plugin from CRXJS for automatic HMR + service worker setup
-- **Firefox**: Uses custom `firefoxPlugin` to write `manifest.json` and copy `styles.css` after each build; Rollup outputs `content.js` as IIFE to `dist/`, then `openlane.js`, `eblock.js` and `background.js` are each built as separate IIFE bundles
+- **Firefox**: Uses custom `firefoxPlugin` to write `manifest.json` and copy `styles.css` after each build; Rollup outputs `content.js` as IIFE to `dist/`, then `openlane.js`, `eblock.js`, `eblock-sort.js` and `background.js` are each built as separate IIFE bundles
 - **CORS**: Both `chrome-extension://` and `moz-extension://` origins allowed for HMR
 
 ## web-ext-config.mjs

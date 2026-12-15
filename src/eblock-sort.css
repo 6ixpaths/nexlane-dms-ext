@@ -1,0 +1,15 @@
+/* ── "Year - Low to High" option ─────────────────────────
+   The option is cloned from one of eBlock's, so it already carries their
+   emotion classes (padding, hover, selected colours) — it only needs to be
+   clickable, since react-select's own options are not links or buttons. */
+.eb-sort-option {
+  cursor: pointer;
+}
+
+/* ── Vehicle list while sorted by year ───────────────────
+   Items carry a CSS `order`, which only applies in a flex container.  Items
+   only have a bottom margin, so nothing changes visually. */
+.eb-sort-list {
+  display: flex;
+  flex-direction: column;
+}

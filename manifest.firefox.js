@@ -34,7 +34,7 @@ export default {
     },
     {
       matches: ["https://app.eblock.com/*"],
-      js: ["eblock.js"],
+      js: ["eblock.js", "eblock-sort.js"],
       run_at: "document_idle"
     }
   ],
