@@ -15,10 +15,14 @@ Firefox MV2) with three feature sets:
    Photos slide-out (regular vs damage photos; VIN + title cached from the detail page).
    Mirrors `openlane.js` deliberately; selectors are in its `SELECTORS` block and anchor on
    `data-testid`s and CSS-module class *prefixes* (`[class*="isDamagePhoto"]`), never the
-   hashed class names. `src/eblock-sort.js` adds a "Year - Low to High" Order By option to
-   the buy list: it clones an eBlock option (React doesn't own the clone, so a capture
-   click listener handles it), sorts the current page with CSS `order` (never moving
-   React-owned nodes), and swaps eBlock's `selected_<hash>` radio class while active.
+   hashed class names. `src/eblock-sort.js` adds a "Year - Low to High" option to the
+   buy list's sort dropdown (a react-select: `#select-sortBySelect`, whose menu exists
+   only while open, so the observer re-injects on every render). It clones one of
+   eBlock's options below "Recently Listed" to inherit emotion's `css-<hash>-option`
+   classes (React doesn't own the clone, so a capture click listener handles it, then
+   closes the menu with an Escape keydown and writes the control's label itself), sorts
+   the current page with CSS `order` (never moving React-owned nodes), and swaps the
+   `select__option--is-selected` mark while active.
 
 Most of this file documents the Marketplace chat filter.
 

@@ -112,11 +112,12 @@ upload instead (falling back to the resized copy if that fails).
 
 ### 4. eBlock year sort (`src/eblock-sort.js`)
 
-Adds a **Year - Low to High** option to the **Order By** filters on eBlock's buy pages
-(run list, timed auctions). Picking it sorts the vehicles oldest first; vehicles from the
-same year keep the order eBlock had them in, so it combines with eBlock's last ordering.
-Picking any other Order By option switches back to eBlock's order. The choice is
-remembered for the browser tab, including across reloads.
+Adds a **Year - Low to High** option to the sort dropdown at the top of eBlock's buy
+pages (run list, timed auctions) — the one that starts on "Recommended" — just below
+**Recently Listed**. Picking it sorts the vehicles oldest first; vehicles from the same
+year keep the order eBlock had them in, so it combines with eBlock's last ordering.
+Picking any other sort option switches back to eBlock's order. The choice is remembered
+for the browser tab, including across reloads.
 
 eBlock has no server-side year sort, so this sorts **the current page** of results — each
 page is sorted as you move through them, but a 2008 on page 3 won't move to page 1.
@@ -241,9 +242,9 @@ likely cause of breakage. Open DevTools (F12) → Console and look for the log p
   confirms it was read).
 
 **eBlock "Year - Low to High" option missing**
-- It's added to the Order By group (`data-testid="orderBy-radio-facet-group"`); check the
-  console for `[EB Sort]` lines. If eBlock renamed that group, update `SELECTORS` in
-  `src/eblock-sort.js`.
+- It's added to the sort dropdown (`#select-sortBySelect`), which only renders its
+  options while open — check the console for `[EB Sort]` lines. If eBlock renames the
+  control or swaps the dropdown library, update `SELECTORS` in `src/eblock-sort.js`.
 
 **Firefox: "Can't read and change data on this site"**
 - Go to `about:addons` → **Nexlane DMS Extension** → **Permissions** and allow the

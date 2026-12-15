@@ -1,18 +1,9 @@
-/* ── "Year - Low to High" option, when selected ─────────
-   Same look as eBlock's own .radio_<hash>.selected_<hash> (blue ring + dot),
-   drawn on our class so it doesn't depend on eBlock's hashes. */
-.eb-sort-option--selected [class*="radio_"] {
-  border-color: var(--color-blue, #378ccb);
-}
-.eb-sort-option--selected [class*="radio_"]::after {
-  content: "";
-  position: absolute;
-  top: 1px;
-  left: 1px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--color-blue, #378ccb);
+/* ── "Year - Low to High" option ─────────────────────────
+   The option is cloned from one of eBlock's, so it already carries their
+   emotion classes (padding, hover, selected colours) — it only needs to be
+   clickable, since react-select's own options are not links or buttons. */
+.eb-sort-option {
+  cursor: pointer;
 }
 
 /* ── Vehicle list while sorted by year ───────────────────
