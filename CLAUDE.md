@@ -69,7 +69,11 @@ nexlane-dms-ext/
 
 1. User opens the Facebook Messenger/chat page → sees "Filters inactive — Open your selling
    page to load listings." with a clickable link.
-2. User opens their selling page (`/marketplace/you/selling`) — same tab or new tab.
+2. User opens their In-stock selling page
+   (`/marketplace/you/selling?state=LIVE&status[0]=IN_STOCK`, which the "Open your selling
+   page" link points to) — same tab or new tab. Capture (session flag, auto-scroll, scrape,
+   rescrape) runs **only** on that view: `isSellingPage()` checks the query string, and SPA
+   navigation compares `pathname + search` so switching to Out of stock stops capture.
 3. The content script scrapes listing names from that page and stores them in
    `chrome.storage.local`.  A blue badge briefly appears confirming the count.
 4. The chat page activates the dropdown (immediately via `storage.onChanged` on Chrome;

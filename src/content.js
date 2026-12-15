@@ -161,12 +161,23 @@ import stylesCSS from './styles.css?inline'
 
   const IS_TEST = document.documentElement.dataset.mpFilterTest === "true";
 
+  // The only selling-page view listings are captured from.
+  const IN_STOCK_SELLING_URL =
+    "https://www.facebook.com/marketplace/you/selling?state=LIVE&status[0]=IN_STOCK";
+
+  /**
+   * True only on the In-stock selling view (state=LIVE, status[0]=IN_STOCK).
+   * Every capture path (session flag, auto-scroll, scrape, rescrape) is gated
+   * on this — other selling views (Out of stock, etc.) share the pathname, so
+   * the query string must be checked too.
+   */
   function isSellingPage() {
-    const { hostname, pathname } = location;
-    return (
-      (hostname === "www.facebook.com" || IS_TEST) &&
-      pathname.startsWith("/marketplace/you/selling")
-    );
+    const { hostname, pathname, search } = location;
+    if (!(hostname === "www.facebook.com" || IS_TEST)) return false;
+    if (!pathname.startsWith("/marketplace/you/selling")) return false;
+    if (IS_TEST) return true;
+    const params = new URLSearchParams(search);
+    return params.get("state") === "LIVE" && params.get("status[0]") === "IN_STOCK";
   }
 
   function isMessagingPage() {
@@ -220,6 +231,7 @@ import stylesCSS from './styles.css?inline'
    * an expired session are replaced.
    */
   async function tryScrapeSellingPage() {
+    if (!isSellingPage()) return; // In-stock view only
 
     const buttons = document.querySelectorAll(SELECTORS.sellingPageBtn);
     if (buttons.length === 0) return; // cards not rendered yet
@@ -660,7 +672,7 @@ import stylesCSS from './styles.css?inline'
     container.innerHTML = `
         <div id="mp-chat-filter-row1">
             <span id="mp-chat-filter-info">
-                Filters inactive — <a id="mp-chat-filter-info-link" href="https://www.facebook.com/marketplace/you/selling" target="_blank" rel="noopener noreferrer">Open your selling page</a> to load listings.
+                Filters inactive — <a id="mp-chat-filter-info-link" href="${IN_STOCK_SELLING_URL}" target="_blank" rel="noopener noreferrer">Open your selling page</a> to load listings.
             </span>
             <select id="mp-chat-filter-select">
                 <option value="ALL_LISTINGS">All listings</option>
@@ -809,8 +821,7 @@ import stylesCSS from './styles.css?inline'
    */
   async function scrollToLoadAllSellingListings() {
     // Only auto-scroll the In-stock view; other selling views/pages are left alone
-    const params = new URLSearchParams(location.search);
-    if (!IS_TEST && (params.get("state") !== "LIVE" || params.get("status[0]") !== "IN_STOCK")) return;
+    if (!isSellingPage()) return;
 
     // Configuration
     const SCROLL_DELAY = 1000; // Fallback wait when no loading indicator appears
@@ -823,6 +834,8 @@ import stylesCSS from './styles.css?inline'
     let lastCount = 0;
 
     while (staleCount < MAX_STALE_RETRIES) {
+      // User switched to another selling tab / page mid-scroll — stop at once
+      if (!isSellingPage()) return;
       const previousHeight = document.body.scrollHeight;
 
       // 1. Perform the scroll
@@ -879,6 +892,7 @@ import stylesCSS from './styles.css?inline'
         hydrationObserver.disconnect();
         (async () => {
           await scrollToLoadAllSellingListings();
+          if (!isSellingPage()) return; // navigated off In-stock during the scroll
           await tryScrapeSellingPage();
           observeSellingPageRescrape();
         })();
@@ -1103,18 +1117,23 @@ import stylesCSS from './styles.css?inline'
   // This catches all Facebook SPA navigations without polling overhead.
 
   const originalPushState = history.pushState;
-  let lastPath = location.pathname;
+  let lastPath = location.pathname + location.search;
 
   /**
    * Handles SPA navigation events (called when pathname changes).
    * Manages selling-page scraping, filter UI injection, and session flag updates.
    */
   function handleNavigation() {
-    console.log("[MP Filter] Navigation detected:", location.pathname);
+    console.log("[MP Filter] Navigation detected:", location.pathname + location.search);
 
-    // Allow re-scrape if user navigates away from the selling page
+    // Allow re-scrape if user navigates away from the In-stock selling view,
+    // and stop the rescrape observer so nothing is captured elsewhere
     if (!isSellingPage()) {
       hasScrapedSellingPage = false;
+      if (sellingRescrapeObserver) {
+        sellingRescrapeObserver.disconnect();
+        sellingRescrapeObserver = null;
+      }
     }
 
     // On selling page: mark session and watch for DOM hydration
@@ -1148,16 +1167,26 @@ import stylesCSS from './styles.css?inline'
   // Intercept pushState to detect SPA navigation
   history.pushState = function(...args) {
     originalPushState.apply(this, args);
-    if (location.pathname !== lastPath) {
-      lastPath = location.pathname;
+    if (location.pathname + location.search !== lastPath) {
+      lastPath = location.pathname + location.search;
+      handleNavigation();
+    }
+  };
+
+  // replaceState can also swap the selling-tab query string
+  const originalReplaceState = history.replaceState;
+  history.replaceState = function(...args) {
+    originalReplaceState.apply(this, args);
+    if (location.pathname + location.search !== lastPath) {
+      lastPath = location.pathname + location.search;
       handleNavigation();
     }
   };
 
   // Also handle back/forward button navigation
   window.addEventListener('popstate', () => {
-    if (location.pathname !== lastPath) {
-      lastPath = location.pathname;
+    if (location.pathname + location.search !== lastPath) {
+      lastPath = location.pathname + location.search;
       handleNavigation();
     }
   });
