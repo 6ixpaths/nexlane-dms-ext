@@ -7,8 +7,9 @@ sites Nexlane DMS users work in every day:
   they're about, using the listings on your own selling page.
 - **Openlane (`app.openlane.ca`)** — download a vehicle's photo gallery as a ZIP, and hand
   your Openlane session token to a locally running Nexlane service.
+- **eBlock (`app.eblock.com`)** — download a vehicle's photo gallery as a ZIP.
 
-Both features ship in one extension, built from a shared `src/` folder with Vite + CRXJS.
+All features ship in one extension, built from a shared `src/` folder with Vite + CRXJS.
 
 ---
 
@@ -79,7 +80,36 @@ Runs on `app.openlane.ca/*`.
 The download goes through the background script (`chrome.downloads`) to avoid the page's
 CSP restrictions on `blob:` URLs.
 
-### 3. Openlane token relay (`src/openlane.js` → `src/background.js`)
+### 3. eBlock gallery downloader (`src/eblock.js`)
+
+Runs on `app.eblock.com/*`. Works like the Openlane downloader:
+
+1. Open the **vehicle detail page** first — the VIN and vehicle name are read from it
+   (they aren't shown in the gallery) and remembered for that page. The name comes from
+   the detail page's **Year**, **Make** and **Model** fields, e.g. "2010 Toyota Camry",
+   falling back to the page heading if those fields are missing.
+2. Open the **Photos** slide-out. A download button appears next to its close button.
+3. Click it to open a selection panel split into **Regular photos** and **Damage photos**
+   (damage photos are labelled with their location, e.g. "Front Bumper"). Choose the
+   photos you want.
+4. The extension fetches the selected photos at full resolution and builds a ZIP named
+   `<Vehicle name> <last 6 of VIN>.zip`. Files are numbered in one sequence across the
+   ZIP — regular photos first, then damage photos tagged with their location — so they
+   sort in upload order by name:
+
+   ```
+   01_regular.jpg … 29_regular.jpg
+   30_damage_roof.jpg
+   31_damage_tires-rims.jpg
+   …
+   ```
+
+   Numbering only counts the photos you selected, so there are no gaps.
+
+The gallery only shows 800×600 resized copies; the extension downloads the original
+upload instead (falling back to the resized copy if that fails).
+
+### 4. Openlane token relay (`src/openlane.js` → `src/background.js`)
 
 On page load, the extension reads your Openlane access token from the page's
 `localStorage` (`dmp-okta-token`) and sends it to a local Nexlane service at
@@ -149,6 +179,8 @@ nexlane-dms-ext/
 │   ├── styles.css           # Filter bar styles
 │   ├── openlane.js          # Openlane gallery downloader + token relay (content script)
 │   ├── openlane.css         # Download button / selection panel styles
+│   ├── eblock.js            # eBlock gallery downloader (content script)
+│   ├── eblock.css           # eBlock download button / selection panel styles
 │   └── background.js        # Downloads, token relay, dev tab reloading
 ├── manifest.chrome.js       # Chrome MV3 manifest (CRXJS)
 ├── manifest.firefox.js      # Firefox MV2 manifest
@@ -163,13 +195,14 @@ nexlane-dms-ext/
 
 ## Troubleshooting
 
-Both features depend on the DOM of sites we don't control, so a site redesign is the most
+Every feature depends on the DOM of sites we don't control, so a site redesign is the most
 likely cause of breakage. Open DevTools (F12) → Console and look for the log prefixes:
 
 | Prefix | Feature |
 |---|---|
 | `[MP Filter]` | Marketplace chat filter |
 | `[OL Downloader]` | Openlane downloader, token relay, background script |
+| `[EB Downloader]` | eBlock downloader |
 
 **Filter bar missing or says "inactive"**
 - Visit your selling page again (the 8-hour window may have expired).
@@ -184,17 +217,23 @@ likely cause of breakage. Open DevTools (F12) → Console and look for the log p
 - Check the console for `[OL Downloader]` warnings about selectors. If the header anchor
   isn't found, the button falls back to a floating position inside the gallery.
 
+**eBlock download button missing, or ZIP named "vehicle" / without a VIN**
+- Check the console for `[EB Downloader]` warnings. The VIN and title come from the
+  vehicle detail page — open it before the Photos slide-out (a `Captured VIN …` log line
+  confirms it was read).
+
 **Firefox: "Can't read and change data on this site"**
 - Go to `about:addons` → **Nexlane DMS Extension** → **Permissions** and allow the
-  Facebook / Openlane sites.
+  Facebook / Openlane / eBlock sites.
 
 ---
 
 ## Privacy & permissions
 
-- Runs only on Facebook Marketplace/Messenger, Messenger.com and Openlane.
+- Runs only on Facebook Marketplace/Messenger, Messenger.com, Openlane and eBlock.
 - Marketplace listing names are stored locally in extension storage and never leave your
   browser.
 - The Openlane access token is sent **only** to `127.0.0.1:8000` on your own machine —
   never to a remote server.
-- Openlane media is fetched from Openlane's own CDN and saved to your Downloads folder.
+- Openlane and eBlock media is fetched from each site's own CDN and saved to your
+  Downloads folder.

@@ -24,39 +24,25 @@ const firefoxPlugin = {
 
   },
   async closeBundle() {
-    // Build openlane.js as a separate IIFE bundle
-    await viteBuild({
-      configFile: false,
-      build: {
-        outDir,
-        emptyOutDir: false,
-        rollupOptions: {
-          input: 'src/openlane.js',
-          output: {
-            dir: outDir,
-            entryFileNames: 'openlane.js',
-            format: 'iife',
+    // Build the other content scripts and the MV2 background script as
+    // separate IIFE bundles (IIFE output can't share chunks between entries)
+    for (const entry of ['openlane.js', 'eblock.js', 'background.js']) {
+      await viteBuild({
+        configFile: false,
+        build: {
+          outDir,
+          emptyOutDir: false,
+          rollupOptions: {
+            input: `src/${entry}`,
+            output: {
+              dir: outDir,
+              entryFileNames: entry,
+              format: 'iife',
+            },
           },
         },
-      },
-    })
-
-    // Build background.js as a separate IIFE bundle (MV2 background script)
-    await viteBuild({
-      configFile: false,
-      build: {
-        outDir,
-        emptyOutDir: false,
-        rollupOptions: {
-          input: 'src/background.js',
-          output: {
-            dir: outDir,
-            entryFileNames: 'background.js',
-            format: 'iife',
-          },
-        },
-      },
-    })
+      })
+    }
   },
 }
 

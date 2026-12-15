@@ -1,0 +1,172 @@
+/* ── Download button in the slide-out header ─────────── */
+.eb-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  /* The header is title-left / close-right: take the free space so the
+     button sits beside the close button, not centred between the two */
+  margin-left: auto;
+  margin-right: 8px;
+  background: none;
+  /* Neutral grey reads on both light and dark headers */
+  border: 1px solid rgba(127, 127, 127, 0.4);
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px 8px;
+  transition: background 0.15s, border-color 0.15s;
+}
+.eb-dl-btn:hover {
+  background: rgba(127, 127, 127, 0.12);
+  border-color: rgba(127, 127, 127, 0.7);
+}
+
+/* Fallback when the header's close button can't be located */
+.eb-dl-btn--floating {
+  position: absolute;
+  top: 12px;
+  right: 56px;
+  z-index: 10001;
+  margin: 0;
+  background: #fff;
+  color: #222;
+}
+
+/* ── Selection panel (overlays the slide-out's photo list;
+      its box is set from JS to match the list) ─────────── */
+.eb-dl-panel {
+  position: absolute;
+  background: #fff;
+  color: #222;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.eb-dl-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.eb-dl-panel-close {
+  background: none;
+  border: none;
+  color: #777;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.eb-dl-panel-close:hover {
+  color: #222;
+}
+
+.eb-dl-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px;
+}
+
+/* ── Category sections ───────────────────────────────── */
+.eb-dl-section {
+  margin-bottom: 16px;
+}
+
+.eb-dl-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #444;
+  cursor: pointer;
+}
+
+.eb-dl-select-all {
+  accent-color: #4a90d9;
+}
+
+/* ── Photo grid ──────────────────────────────────────── */
+.eb-dl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.eb-dl-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.eb-dl-item input[type="checkbox"] {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  margin: 0;
+  accent-color: #4a90d9;
+}
+
+.eb-dl-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background-color: #f0f0f0;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  transition: border-color 0.15s;
+}
+
+.eb-dl-item input[type="checkbox"]:checked ~ .eb-dl-thumb {
+  border-color: #4a90d9;
+}
+
+.eb-dl-num {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #666;
+  margin-top: 2px;
+}
+
+/* ── Footer / download button ────────────────────────── */
+.eb-dl-panel-footer {
+  padding: 12px 16px;
+  border-top: 1px solid #e5e5e5;
+}
+
+.eb-dl-download-btn {
+  width: 100%;
+  padding: 10px;
+  background: #4a90d9;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.eb-dl-download-btn:hover {
+  background: #3a7bc8;
+}
+.eb-dl-download-btn:disabled {
+  background: #aaa;
+  cursor: not-allowed;
+}
