@@ -45,6 +45,12 @@
   overflow: hidden;
 }
 
+/* eBlock hides every native checkbox (input[type=checkbox] { display: none })
+   to draw its own — bring ours back */
+.eb-dl-panel input[type="checkbox"] {
+  display: inline-block;
+}
+
 .eb-dl-panel-header {
   display: flex;
   align-items: center;
