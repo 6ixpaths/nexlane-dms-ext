@@ -237,7 +237,14 @@ import eblockCSS from './eblock.css?inline'
         el('button', { type: 'button', className: 'eb-dl-panel-close', textContent: '✕', onclick: () => panel.remove() })),
       el('div', { className: 'eb-dl-panel-body' }, ...sections),
       el('div', { className: 'eb-dl-panel-footer' },
-        el('button', { type: 'button', className: 'eb-dl-download-btn', textContent: 'Download Selected', onclick: () => downloadSelected(gallery, panel, mediaUrls) })))
+        el('button', { type: 'button', className: 'eb-dl-download-btn', textContent: 'Download Selected', onclick: () => {
+          const dlBtn = panel.querySelector('.eb-dl-download-btn')
+          const picks = [...panel.querySelectorAll('.eb-dl-grid input:checked')].map(cb => ({ id: cb.value, type: cb.name }))
+          downloadSelected(gallery, picks, mediaUrls, text => {
+            dlBtn.disabled = text !== null
+            dlBtn.textContent = text ?? 'Download Selected'
+          })
+        } })))
 
     // Overlay the photo list, not the header.  The inner scrolls, so host the
     // panel in its parent and match the inner's box, or it would scroll away
@@ -280,12 +287,11 @@ import eblockCSS from './eblock.css?inline'
     return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '')
   }
 
-  async function downloadSelected(gallery, panel, mediaUrls) {
-    const checked = [...panel.querySelectorAll('.eb-dl-grid input:checked')]
-    if (checked.length === 0) return
-    const dlBtn = panel.querySelector('.eb-dl-download-btn')
-    dlBtn.disabled = true
-    dlBtn.textContent = 'Fetching photos…'
+  // picks: [{ id, type }] in ZIP order (regular → damage); setStatus(text | null)
+  // reports progress, null meaning idle
+  async function downloadSelected(gallery, picks, mediaUrls, setStatus) {
+    if (picks.length === 0) return
+    setStatus('Fetching photos…')
 
     const { vin, name } = findVehicle(gallery)
     const zipName = safeFilename(`${name || 'vehicle'} ${vin ? vin.slice(-6) : ''}`) + '.zip'
@@ -294,23 +300,23 @@ import eblockCSS from './eblock.css?inline'
     // order (regular → damage), so a plain name sort matches it and the number
     // is the upload position — 01_regular.jpg … 30_damage_front-bumper.jpg.
     // Counted over the selected photos only, so unticking some leaves no gaps.
-    const width = Math.max(2, String(checked.length).length)
+    const width = Math.max(2, String(picks.length).length)
     let completed = 0
 
     try {
-      const files = (await Promise.all(checked.map(async (cb, seq) => {
-        const media = mediaUrls[cb.value]
+      const files = (await Promise.all(picks.map(async ({ id, type }, seq) => {
+        const media = mediaUrls[id]
         const result = await fetchImage(media)
-        dlBtn.textContent = `Fetching photos… (${++completed}/${checked.length})`
+        setStatus(`Fetching photos… (${++completed}/${picks.length})`)
         if (!result) return null
         const label = slugify(`${media.location} ${media.damageType}`)
         const ext = result.contentType.includes('png') ? 'png' : 'jpg'
-        return { name: `${String(seq + 1).padStart(width, '0')}_${cb.name}${label && `_${label}`}.${ext}`, buf: result.buf }
+        return { name: `${String(seq + 1).padStart(width, '0')}_${type}${label && `_${label}`}.${ext}`, buf: result.buf }
       }))).filter(Boolean)
       if (files.length === 0) return console.error(LOG, 'No photos were fetched — skipping ZIP')
 
       // Promise.all keeps panel order, so the archive's entry order matches too
-      dlBtn.textContent = 'Creating ZIP…'
+      setStatus('Creating ZIP…')
       const zip = new JSZip()
       files.forEach(file => zip.file(file.name, file.buf))
       const dataUrl = 'data:application/zip;base64,' + await zip.generateAsync({ type: 'base64' })
@@ -328,8 +334,7 @@ import eblockCSS from './eblock.css?inline'
     } catch (err) {
       console.error(LOG, 'Failed to build ZIP:', err)
     } finally {
-      dlBtn.textContent = 'Download Selected'
-      dlBtn.disabled = false
+      setStatus(null)
     }
   }
 
