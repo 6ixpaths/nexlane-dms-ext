@@ -202,9 +202,63 @@ import eblockCSS from './eblock.css?inline'
     return { categories, mediaUrls }
   }
 
+  /* ── Hover preview ──────────────────────────────────────
+   * Hovering a panel thumbnail shows a bigger view.  The thumbnails are the
+   * gallery's 800×600 renditions shown at ~130px, so the same (already
+   * cached) URL is plenty.  The pop-up lives on <body> — the slide-out may
+   * clip or transform its children — beside the slide-out on whichever side
+   * has more room, level with the photo; with no room on either side it
+   * floats over the slide-out.  It ignores the pointer, so clicks still reach
+   * the thumbnail underneath.
+   */
+  const PREVIEW = { maxWidth: 640, minWidth: 240, gap: 12, margin: 8, caption: 32 }
+  let preview = null // { root, img, caption }, created on first hover
+
+  function showPreview(item, slideOut) {
+    if (!preview) {
+      preview = { img: el('img', { className: 'eb-dl-preview-img', alt: '' }), caption: el('div', { className: 'eb-dl-preview-caption' }) }
+      preview.root = el('div', { className: 'eb-dl-preview' }, preview.img, preview.caption)
+    }
+    const thumb = item.querySelector('.eb-dl-thumb')
+    if (preview.img.src !== thumb.src) preview.img.src = thumb.src
+    preview.caption.textContent = item.dataset.caption
+
+    const { maxWidth, minWidth, gap, margin, caption } = PREVIEW
+    const vw = document.documentElement.clientWidth
+    const vh = document.documentElement.clientHeight
+    const box = slideOut.getBoundingClientRect()
+    const photo = item.getBoundingClientRect()
+    const maxFit = (vh - 2 * margin - caption) * 4 / 3 // keeps the 4:3 image on screen
+    const spaceLeft = box.left - gap - margin
+    const spaceRight = vw - box.right - gap - margin
+
+    let width = Math.min(maxWidth, maxFit, Math.max(spaceLeft, spaceRight))
+    let left
+    if (width >= minWidth) {
+      left = spaceLeft >= spaceRight ? box.left - gap - width : box.right + gap
+    } else {
+      width = Math.min(maxWidth, maxFit, vw - 2 * margin)
+      left = (vw - width) / 2
+    }
+    const height = width * 3 / 4 + caption
+    const top = Math.max(margin, Math.min(photo.top + photo.height / 2 - height / 2, vh - height - margin))
+
+    Object.assign(preview.root.style, { left: `${left}px`, top: `${top}px`, width: `${width}px` })
+    if (!preview.root.isConnected) document.body.append(preview.root)
+  }
+
+  function hidePreview() {
+    preview?.root.remove()
+  }
+
+  function removePanel() {
+    document.querySelector('.eb-dl-panel')?.remove()
+    hidePreview()
+  }
+
   /* ── Selection panel ────────────────────────────────────── */
   function buildSelectionPanel(gallery, categories, mediaUrls) {
-    document.querySelector('.eb-dl-panel')?.remove()
+    removePanel()
 
     const sections = categories.filter(cat => cat.ids.length).map(cat => {
       const selectAll = el('input', { type: 'checkbox', checked: true, className: 'eb-dl-select-all' })
@@ -212,10 +266,13 @@ import eblockCSS from './eblock.css?inline'
       // Damage photos keep their location so they're easy to tell apart.
       const grid = el('div', { className: 'eb-dl-grid' }, ...cat.ids.map((id, i) => {
         const { thumbUrl, location } = mediaUrls[id]
-        return el('label', { className: 'eb-dl-item' },
+        const num = location ? `${i + 1} · ${location}` : `${i + 1}`
+        const item = el('label', { className: 'eb-dl-item' },
           el('input', { type: 'checkbox', checked: true, value: id, name: cat.type }),
           el('img', { className: 'eb-dl-thumb', src: thumbUrl, alt: '', loading: 'lazy' }),
-          el('span', { className: 'eb-dl-num', title: location, textContent: location ? `${i + 1} · ${location}` : i + 1 }))
+          el('span', { className: 'eb-dl-num', title: location, textContent: num }))
+        item.dataset.caption = `${cat.type === 'damage' ? 'Damage' : 'Regular'} ${num}`
+        return item
       }))
 
       const boxes = () => [...grid.querySelectorAll('input')]
@@ -234,10 +291,31 @@ import eblockCSS from './eblock.css?inline'
     panel.append(
       el('div', { className: 'eb-dl-panel-header' },
         el('span', { textContent: 'Select photos to download' }),
-        el('button', { type: 'button', className: 'eb-dl-panel-close', textContent: '✕', onclick: () => panel.remove() })),
-      el('div', { className: 'eb-dl-panel-body' }, ...sections),
+        el('button', { type: 'button', className: 'eb-dl-panel-close', textContent: '✕', onclick: removePanel })),
+      el('div', { className: 'eb-dl-panel-body', onscroll: hidePreview }, ...sections),
       el('div', { className: 'eb-dl-panel-footer' },
-        el('button', { type: 'button', className: 'eb-dl-download-btn', textContent: 'Download Selected', onclick: () => downloadSelected(gallery, panel, mediaUrls) })))
+        el('button', { type: 'button', className: 'eb-dl-download-btn', textContent: 'Download Selected', onclick: () => {
+          const dlBtn = panel.querySelector('.eb-dl-download-btn')
+          const picks = [...panel.querySelectorAll('.eb-dl-grid input:checked')].map(cb => ({ id: cb.value, type: cb.name }))
+          downloadSelected(gallery, picks, mediaUrls, text => {
+            dlBtn.disabled = text !== null
+            dlBtn.textContent = text ?? 'Download Selected'
+          })
+        } })))
+
+    // Hover preview: track which thumbnail the pointer is over
+    let hovered = null
+    panel.onmouseover = e => {
+      const item = e.target.closest('.eb-dl-item')
+      if (item === hovered) return
+      hovered = item
+      if (item) showPreview(item, gallery.container)
+      else hidePreview()
+    }
+    panel.onmouseleave = () => {
+      hovered = null
+      hidePreview()
+    }
 
     // Overlay the photo list, not the header.  The inner scrolls, so host the
     // panel in its parent and match the inner's box, or it would scroll away
@@ -280,12 +358,11 @@ import eblockCSS from './eblock.css?inline'
     return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '')
   }
 
-  async function downloadSelected(gallery, panel, mediaUrls) {
-    const checked = [...panel.querySelectorAll('.eb-dl-grid input:checked')]
-    if (checked.length === 0) return
-    const dlBtn = panel.querySelector('.eb-dl-download-btn')
-    dlBtn.disabled = true
-    dlBtn.textContent = 'Fetching photos…'
+  // picks: [{ id, type }] in ZIP order (regular → damage); setStatus(text | null)
+  // reports progress, null meaning idle
+  async function downloadSelected(gallery, picks, mediaUrls, setStatus) {
+    if (picks.length === 0) return
+    setStatus('Fetching photos…')
 
     const { vin, name } = findVehicle(gallery)
     const zipName = safeFilename(`${name || 'vehicle'} ${vin ? vin.slice(-6) : ''}`) + '.zip'
@@ -294,23 +371,23 @@ import eblockCSS from './eblock.css?inline'
     // order (regular → damage), so a plain name sort matches it and the number
     // is the upload position — 01_regular.jpg … 30_damage_front-bumper.jpg.
     // Counted over the selected photos only, so unticking some leaves no gaps.
-    const width = Math.max(2, String(checked.length).length)
+    const width = Math.max(2, String(picks.length).length)
     let completed = 0
 
     try {
-      const files = (await Promise.all(checked.map(async (cb, seq) => {
-        const media = mediaUrls[cb.value]
+      const files = (await Promise.all(picks.map(async ({ id, type }, seq) => {
+        const media = mediaUrls[id]
         const result = await fetchImage(media)
-        dlBtn.textContent = `Fetching photos… (${++completed}/${checked.length})`
+        setStatus(`Fetching photos… (${++completed}/${picks.length})`)
         if (!result) return null
         const label = slugify(`${media.location} ${media.damageType}`)
         const ext = result.contentType.includes('png') ? 'png' : 'jpg'
-        return { name: `${String(seq + 1).padStart(width, '0')}_${cb.name}${label && `_${label}`}.${ext}`, buf: result.buf }
+        return { name: `${String(seq + 1).padStart(width, '0')}_${type}${label && `_${label}`}.${ext}`, buf: result.buf }
       }))).filter(Boolean)
       if (files.length === 0) return console.error(LOG, 'No photos were fetched — skipping ZIP')
 
       // Promise.all keeps panel order, so the archive's entry order matches too
-      dlBtn.textContent = 'Creating ZIP…'
+      setStatus('Creating ZIP…')
       const zip = new JSZip()
       files.forEach(file => zip.file(file.name, file.buf))
       const dataUrl = 'data:application/zip;base64,' + await zip.generateAsync({ type: 'base64' })
@@ -328,8 +405,7 @@ import eblockCSS from './eblock.css?inline'
     } catch (err) {
       console.error(LOG, 'Failed to build ZIP:', err)
     } finally {
-      dlBtn.textContent = 'Download Selected'
-      dlBtn.disabled = false
+      setStatus(null)
     }
   }
 
@@ -372,7 +448,9 @@ import eblockCSS from './eblock.css?inline'
     captureVehicle()
     const gallery = findGallery()
     if (gallery) injectDownloadButton(gallery)
-    else document.querySelector('.eb-dl-panel')?.remove() // gallery gone — drop any leftover panel
+    else removePanel() // gallery gone — drop any leftover panel
+    // The panel can also vanish with a re-rendered slide-out, without a mouseleave
+    if (preview?.root.isConnected && !document.querySelector('.eb-dl-panel')) hidePreview()
   }
 
   // Runs at document_idle (see the manifests), so the DOM is ready

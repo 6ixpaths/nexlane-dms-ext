@@ -45,6 +45,12 @@
   overflow: hidden;
 }
 
+/* eBlock hides every native checkbox (input[type=checkbox] { display: none })
+   to draw its own — bring ours back */
+.eb-dl-panel input[type="checkbox"] {
+  display: inline-block;
+}
+
 .eb-dl-panel-header {
   display: flex;
   align-items: center;
@@ -169,4 +175,34 @@
 .eb-dl-download-btn:disabled {
   background: #aaa;
   cursor: not-allowed;
+}
+
+/* ── Hover preview (on <body>; position and width are set from JS) ── */
+.eb-dl-preview {
+  position: fixed;
+  z-index: 10002;
+  box-sizing: border-box;
+  /* The pointer is over a thumbnail beneath it — never intercept it */
+  pointer-events: none;
+  overflow: hidden;
+  background: #111;
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.eb-dl-preview-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+}
+
+.eb-dl-preview-caption {
+  height: 32px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+  font: 13px/32px system-ui, sans-serif;
 }

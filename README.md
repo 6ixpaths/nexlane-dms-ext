@@ -92,7 +92,8 @@ Runs on `app.eblock.com/*`. Works like the Openlane downloader:
 2. Open the **Photos** slide-out. A download button appears next to its close button.
 3. Click it to open a selection panel split into **Regular photos** and **Damage photos**
    (damage photos are labelled with their location, e.g. "Front Bumper"). Choose the
-   photos you want.
+   photos you want (each section's checkbox selects or clears all of it); hovering a
+   photo shows a larger view of it beside the slide-out.
 4. The extension fetches the selected photos at full resolution and builds a ZIP named
    `<Vehicle name> <last 6 of VIN>.zip`. Files are numbered in one sequence across the
    ZIP — regular photos first, then damage photos tagged with their location — so they
