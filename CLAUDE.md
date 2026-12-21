@@ -15,7 +15,8 @@ Firefox MV2) with three feature sets:
    Photos slide-out (regular vs damage photos; VIN + title cached from the detail page).
    Mirrors `openlane.js` deliberately; selectors are in its `SELECTORS` block and anchor on
    `data-testid`s and CSS-module class *prefixes* (`[class*="isDamagePhoto"]`), never the
-   hashed class names. `src/eblock-sort.js` adds a "Year - Low to High" option to the
+   hashed class names. The selection panel has a hover preview (a `pointer-events: none`
+   pop-up on `<body>`, removed with the panel via `removePanel()`). `src/eblock-sort.js` adds a "Year - Low to High" option to the
    buy list's sort dropdown (a react-select: `#select-sortBySelect`, whose menu exists
    only while open, so the observer re-injects on every render). It clones one of
    eBlock's options below "Recently Listed" to inherit emotion's `css-<hash>-option`
