@@ -7,7 +7,9 @@ import stylesCSS from './styles.css?inline'
 
   const SELECTORS = {
     threadList: 'div[aria-label="Thread list"]',
-    chatGrid: 'div[aria-label="Chats"][role="grid"]',
+    // Matched by position, not label: FB renamed the grid from "Chats" to
+    // "Marketplace".
+    chatGrid: 'div[aria-label="Thread list"] div[role="grid"]',
     threadLink: 'a[href*="/marketplace/t/"]',
     sellingPageBtn: 'div[role="button"][aria-label]',
     // Fallback unread signal: bold thread title (read rows use xk50ysn).
@@ -561,7 +563,24 @@ import stylesCSS from './styles.css?inline'
   // ── Buying-filter scroll loader ────────────────────────────────────────
 
   /**
-   * Scrolls the thread list upward to trigger Facebook's lazy loader until
+   * Finds the element that actually scrolls the thread list. FB currently nests
+   * it inside the grid; the grid itself and its ancestors are checked too.
+   */
+  function findThreadScroller(grid) {
+    const scrolls = (el) =>
+      /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight;
+
+    for (const el of grid.querySelectorAll("div")) {
+      if (scrolls(el)) return el;
+    }
+    for (let el = grid; el && el !== document.body; el = el.parentElement) {
+      if (scrolls(el)) return el;
+    }
+    return null;
+  }
+
+  /**
+   * Scrolls the thread list down to trigger Facebook's lazy loader until
    * BUYING_SCROLL_TARGET total thread rows are present in the DOM.
    * Called before the buying filter is applied so there's a meaningful pool
    * of buying chats to search through.
@@ -569,7 +588,8 @@ import stylesCSS from './styles.css?inline'
    */
   async function scrollToLoadBuyingThreads() {
     const grid = document.querySelector(SELECTORS.chatGrid);
-    const scrollEl = grid.parentElement.closest(':not(html, body)');
+    const scrollEl = grid && findThreadScroller(grid);
+    if (!scrollEl) return;
     const MAX_ATTEMPTS = 10;
     const getThreadCount = () =>
     new Set([...grid.querySelectorAll(SELECTORS.threadLink)].map(l => l.closest('[role="row"]'))).size;
@@ -929,11 +949,17 @@ import stylesCSS from './styles.css?inline'
   // ── Mutation observer (lazy-loaded threads) ───────────────────────────
 
   function observeNewThreads() {
-    const grid = document.querySelector(SELECTORS.chatGrid);
-    if (!grid || isObserving) return;
+    // Watch the whole thread list rather than the grid: the grid can render
+    // after the header does, or be replaced when FB switches folders.
+    const threadList = document.querySelector(SELECTORS.threadList);
+    if (!threadList || isObserving) return;
     isObserving = true;
 
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((mutations) => {
+      // Our own filter bar lives in the thread list — ignore its updates, or
+      // every refresh would trigger the next one.
+      if (mutations.every((m) => m.target.closest("#mp-chat-filter"))) return;
+
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         console.log("OBSERVING NEW THREADS");
@@ -943,7 +969,7 @@ import stylesCSS from './styles.css?inline'
       }, 300);
     });
 
-    observer.observe(grid, { childList: true, subtree: true });
+    observer.observe(threadList, { childList: true, subtree: true });
   }
 
   // ── Robust threadList detection and filter injection ──────────────────
